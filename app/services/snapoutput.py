@@ -74,6 +74,35 @@ def _tls_options(url: str) -> list[str]:
     return options
 
 
+#: Reprise apres une coupure. Avec `-re`, ffmpeg lit l'objet au rythme du
+#: morceau : la requete HTTP reste ouverte aussi longtemps que lui, et un
+#: stockage ou un proxy finit par la couper sur un titre long. Sans ces
+#: options, ffmpeg prend la coupure pour la fin du fichier et sort en 0 —
+#: indiscernable d'une fin normale, la file passait donc au titre suivant.
+#: Avec elles, il redemande la suite par une requete `Range` a l'octet atteint.
+_RECONNECT_OPTIONS = [
+    "-reconnect", "1",
+    "-reconnect_streamed", "1",
+    "-reconnect_on_network_error", "1",
+    "-reconnect_delay_max", "10",
+]
+
+
+def _ffmpeg_command(url: str, position_s: float) -> list[str]:
+    # `-re` cadence la sortie sur le temps reel : sans lui, on inonderait
+    # snapserver de plusieurs minutes d'audio en quelques secondes.
+    return [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-re",
+        *_tls_options(url),
+        *_RECONNECT_OPTIONS,
+        "-ss", f"{max(0.0, position_s):.3f}",
+        "-i", url,
+        "-vn",
+        "-f", "s16le", "-ar", str(SAMPLE_RATE), "-ac", str(CHANNELS),
+        "pipe:1",
+    ]
+
+
 @dataclass
 class _Desired:
     """Instantane de ce que la base demande a la sortie audio."""
@@ -259,19 +288,10 @@ class SessionOutput:
     def _start_ffmpeg(self, desired: _Desired) -> None:
         self._kill_ffmpeg()
         url = s3.internal_stream_url(desired.object_key)
-        # `-re` cadence la sortie sur le temps reel : sans lui, on inonderait
-        # snapserver de plusieurs minutes d'audio en quelques secondes.
-        command = [
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-re",
-            *_tls_options(url),
-            "-ss", f"{max(0.0, desired.position_s):.3f}",
-            "-i", url,
-            "-vn",
-            "-f", "s16le", "-ar", str(SAMPLE_RATE), "-ac", str(CHANNELS),
-            "pipe:1",
-        ]
         self._ffmpeg = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            _ffmpeg_command(url, desired.position_s),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
         )
         self._item_id = desired.item_id
         self._compte = False

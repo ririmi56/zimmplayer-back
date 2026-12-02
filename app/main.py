@@ -81,7 +81,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Zimmplayer API",
-    version="1.1.1-dev",
+    version="1.1.1",
     openapi_url="/api/openapi.json",
     docs_url="/api/docs",
     lifespan=lifespan,

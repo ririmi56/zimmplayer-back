@@ -128,6 +128,8 @@ class TestAccueil:
         accueil = client.get("/api/home", headers=ADRIEN).json()
         # Origin est encore ecoute, Ballads ne l'a pas ete assez.
         assert titres(accueil["forgotten"]) == ["Meds"]
+        # Oublie n'est pas recent : pas de doublon entre les deux rangees.
+        assert titres(accueil["recently_played"]) == ["Origin"]
 
 
 class TestLectureContinue:

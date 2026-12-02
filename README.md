@@ -246,9 +246,11 @@ réponse est de renseigner `TLS_CA_FILE` (voir ci-dessous). Renseigner
 `SNAPCAST_TLS_SERVER_NAME` quand on joint le serveur par IP mais que le
 certificat porte un nom.
 
-**Ces trois réglages ne sont pas modifiables à chaud** depuis l'écran
-Configuration, contrairement à l'hôte, au port et à l'adresse annoncée : ils
-sont lus dans l'environnement, donc changés par redéploiement.
+**Ces trois réglages ne sont pas modifiables à chaud** depuis la page
+Administration, contrairement à l'hôte, au port et à l'adresse annoncée : ils
+sont lus dans l'environnement, donc changés par redéploiement. Changer l'hôte,
+le port ou l'adresse annoncée est **réservé aux administrateurs**
+(`PUT /api/snapcast/config`) : le réglage vaut pour toute la maison.
 
 ### Vocabulaire : un groupe n'est pas une pièce
 
@@ -553,6 +555,15 @@ airgap si le fichier ne les porte pas.
 **Genre** — stocké sur la piste (`tracks.genre`, indexé). Le genre d'un album
 est *agrégé* depuis ses pistes plutôt que dupliqué dans une colonne.
 
+Le genre lu dans les tags est conservé dans `tracks.source_genre` ;
+`tracks.genre` est le genre **effectif**, dérivé par les règles de
+`genre_rules` (page Administration, routes `/api/admin/genres`). Une règle
+renomme un genre — vers un genre existant, c'est une fusion — ou le masque
+(`target` nul). Elle s'applique à l'écriture, par un `UPDATE` et à chaque
+scan : tri, filtres et statistiques n'ont rien à en savoir. La retirer
+restaure le genre d'origine sans rescanner. Sert d'abord aux catégories
+YouTube que zimmporter recopie dans le genre (« Music », « Entertainment »…).
+
 **Paroles** — `tracks.lyrics` est une colonne **différée** : elle n'est jamais
 remontée par les listes de pistes, qui n'exposent qu'un booléen `has_lyrics`
 calculé en SQL. Le texte est servi à la demande par
@@ -560,8 +571,9 @@ calculé en SQL. Le texte est servi à la demande par
 `USLT` en ID3, atome `©lyr` en MP4, commentaire `LYRICS`/`UNSYNCEDLYRICS` en
 Vorbis. Le contenu est tronqué à 20 000 caractères.
 
-Ni l'un ni l'autre n'est éditable manuellement : ce sont des valeurs de tag, pas
-des corrections de catalogue.
+Ni l'un ni l'autre n'est éditable titre par titre : ce sont des valeurs de tag,
+pas des corrections de catalogue — les règles de genre portent sur un genre
+entier, jamais sur une piste.
 
 ## Compatibilité avec zimmporter
 

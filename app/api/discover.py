@@ -49,10 +49,15 @@ def home(user: CurrentUser, db: Session = Depends(get_db)) -> HomeOut:
     moi = user_row(db, user)
     maintenant = utcnow()
 
+    # Recents = depuis moins de FORGOTTEN_DAYS : au-dela, l'album releve
+    # d'« A redecouvrir », et le montrer dans les deux rangees ferait doublon.
     recents = db.execute(
         select(Track.album_id)
         .join(Listen, Listen.track_id == Track.id)
-        .where(Listen.user_id == moi.id)
+        .where(
+            Listen.user_id == moi.id,
+            Listen.listened_at >= maintenant - timedelta(days=FORGOTTEN_DAYS),
+        )
         .group_by(Track.album_id)
         .order_by(func.max(Listen.listened_at).desc())
         .limit(ROW)

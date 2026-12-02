@@ -88,8 +88,18 @@ def internal_stream_url(key: str) -> str:
     return get_internal_client().generate_presigned_url(
         "get_object",
         Params={"Bucket": settings.s3_bucket, "Key": key},
-        ExpiresIn=settings.presign_ttl_seconds,
+        ExpiresIn=INTERNAL_URL_TTL_S,
     )
+
+
+#: Duree de validite de l'URL lue par ffmpeg. Elle doit couvrir TOUTE la
+#: lecture, pas seulement son debut : apres une coupure, ffmpeg reprend par
+#: une nouvelle requete sur la meme URL, et le stockage refuse (403) une URL
+#: expiree — une reponse deja commencee, elle, n'est pas interrompue. Avec
+#: l'heure de `presign_ttl_seconds`, un titre de deux heures coupe apres la
+#: premiere heure passait au suivant. Cette URL ne quitte jamais le serveur ;
+#: une pause ou un saut relance ffmpeg avec une URL neuve.
+INTERNAL_URL_TTL_S = 24 * 3600
 
 
 def iter_objects(prefix: str = "") -> Iterator[dict[str, Any]]:

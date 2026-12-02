@@ -22,6 +22,9 @@ from app.schemas import (
 
 router = APIRouter(prefix="/api", tags=["catalogue"])
 
+#: Titres retenus dans « Les plus ecoutes » d'une page artiste.
+TOP_TRACKS = 10
+
 # Doit rester aligne sur --innodb-ft-min-token-size dans docker-compose.
 _FT_MIN_TOKEN = 2
 _FT_OPERATORS = re.compile(r'[+\-><()~*"@]')
@@ -284,11 +287,44 @@ def get_artist(
             Track.artist_id == artist_id, Album.artist_id != artist_id
         ).order_by(Album.title, Track.track_no)
     )
+    # Les siens, qu'il signe l'album ou y soit invite. Seuls ceux qu'on a
+    # ecoutes : un classement de titres a zero ecoute ne classe rien.
+    top = db.execute(
+        _TRACK_SELECT.where(
+            (Track.artist_id == artist_id) | (Album.artist_id == artist_id),
+            _LECTURES_PAR_TITRE > 0,
+        )
+        .order_by(_LECTURES_PAR_TITRE.desc(), Track.title)
+        .limit(TOP_TRACKS)
+    )
     return ArtistDetail(
         **_artist_out(*row).model_dump(),
         albums=[_album_out(*album) for album in albums],
         appears_on=[_track_out(*track) for track in appears_on],
+        top_tracks=[_track_out(*track) for track in top],
     )
+
+
+@router.get("/artists/{artist_id}/tracks", response_model=list[TrackOut])
+def artist_tracks(
+    artist_id: int, user: CurrentUser, db: Session = Depends(get_db)
+) -> list[TrackOut]:
+    """Toute sa discographie, pour « Tout lire » : ses sorties de la plus
+    ancienne a la plus recente, puis ses apparitions ailleurs."""
+    if db.get(Artist, artist_id) is None:
+        raise HTTPException(status_code=404, detail="Artiste introuvable")
+    siens = db.execute(
+        _TRACK_SELECT.where(Album.artist_id == artist_id).order_by(
+            Album.year.is_(None), Album.year, Album.title, Album.id,
+            Track.disc_no.is_(None), Track.disc_no, Track.track_no, Track.title,
+        )
+    )
+    ailleurs = db.execute(
+        _TRACK_SELECT.where(
+            Track.artist_id == artist_id, Album.artist_id != artist_id
+        ).order_by(Album.title, Track.track_no)
+    )
+    return [_track_out(*row) for row in [*siens, *ailleurs]]
 
 
 @router.get("/albums", response_model=Page[AlbumOut])
@@ -373,8 +409,26 @@ def list_genres(user: CurrentUser, db: Session = Depends(get_db)) -> list[GenreO
         .group_by(Track.genre)
         .order_by(Track.genre)
     )
+    # Quatre pochettes par genre, pour une vignette en mosaique : une seule
+    # requete pour tous les genres, les plus recents d'abord.
+    pochettes: dict[str, list[int]] = {}
+    for genre, album_id in db.execute(
+        select(Track.genre, Album.id)
+        .join(Album, Album.id == Track.album_id)
+        .where(Track.genre.is_not(None), Album.cover_file.is_not(None))
+        .group_by(Track.genre, Album.id)
+        .order_by(Album.id.desc())
+    ):
+        ids = pochettes.setdefault(genre, [])
+        if len(ids) < 4:
+            ids.append(album_id)
     return [
-        GenreOut(name=name, album_count=albums, track_count=tracks)
+        GenreOut(
+            name=name,
+            album_count=albums,
+            track_count=tracks,
+            cover_album_ids=pochettes.get(name, []),
+        )
         for name, albums, tracks in rows
     ]
 

@@ -108,6 +108,10 @@ class TestAccesReserve:
         connecter(client, "u-1", "s@x")
         assert client.get("/api/admin/users").status_code == 403
         assert client.get("/api/admin/scan/status").status_code == 403
+        assert client.get("/api/admin/genres").status_code == 403
+        assert client.put(
+            "/api/admin/genres/rule", json={"source": "Music", "target": None}
+        ).status_code == 403
 
     def test_un_super_administrateur_passe(self, app_test, base):
         peupler(base, ("u-1", "Chef", "chef@x", False))
@@ -315,3 +319,31 @@ class TestSuppression:
         assert client.delete("/api/admin/users/2").status_code == 403
         with base() as db:
             assert db.query(UserRow).count() == 2
+
+
+class TestReglageSnapcast:
+    """Le serveur Snapcast est un reglage commun a toute la maison : un hote
+    errone coupe le son de toutes les sessions. Le lire reste permis a chacun,
+    le changer est reserve aux administrateurs."""
+
+    CONFIG = {
+        "host": "snap.maison",
+        "http_port": 1780,
+        "enabled": False,
+        "advertise_host": "10.0.0.2",
+    }
+
+    def test_un_utilisateur_ne_change_pas_le_serveur(self, app_test, base):
+        peupler(base, ("u-1", "Alice", "alice@x", False))
+        client = app_test(None, super_admins="")
+        connecter(client, "u-1", "alice@x")
+        assert client.put("/api/snapcast/config", json=self.CONFIG).status_code == 403
+        assert client.get("/api/snapcast/config").status_code == 200
+
+    def test_un_administrateur_le_change(self, app_test, base):
+        peupler(base, ("u-1", "Alice", "alice@x", True))
+        client = app_test(None, super_admins="")
+        connecter(client, "u-1", "alice@x")
+        reponse = client.put("/api/snapcast/config", json=self.CONFIG)
+        assert reponse.status_code == 200
+        assert reponse.json()["host"] == "snap.maison"

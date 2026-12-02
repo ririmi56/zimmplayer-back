@@ -71,6 +71,26 @@ class GenreOut(BaseModel):
     name: str
     album_count: int
     track_count: int
+    #: Quelques albums du genre qui ont une pochette, pour la vignette.
+    cover_album_ids: list[int] = []
+
+
+class GenreSourceOut(BaseModel):
+    """Un genre tel que lu dans les tags, et ce qu'en fait sa regle."""
+
+    name: str
+    album_count: int
+    track_count: int
+    #: Aucune regle : le genre s'affiche tel quel.
+    has_rule: bool
+    #: Genre affiche a la place ; None avec une regle = masque.
+    target: str | None
+
+
+class GenreRuleIn(BaseModel):
+    source: str = Field(min_length=1, max_length=100)
+    #: None masque le genre ; un autre nom le renomme ou le fusionne.
+    target: str | None = Field(default=None, max_length=100)
 
 
 class LyricsOut(BaseModel):
@@ -83,6 +103,9 @@ class ArtistDetail(ArtistOut):
     # Pistes ou l'artiste intervient sans signer l'album (compilations) : sans
     # cela, sa page serait vide alors qu'il est bien present au catalogue.
     appears_on: list[TrackOut]
+    #: Ses titres les plus ecoutes, tous comptes confondus. Vide tant que
+    #: personne n'a rien ecoute de lui.
+    top_tracks: list[TrackOut] = []
 
 
 class AlbumDetail(AlbumOut):
@@ -126,6 +149,8 @@ class ScanRunOut(BaseModel):
     files_indexed: int
     files_removed: int
     files_failed: int
+    #: Fichiers a lire une fois le bucket liste ; None tant qu'il se liste.
+    files_to_index: int | None = None
     error: str | None
 
 
@@ -185,6 +210,8 @@ class QueueAdd(BaseModel):
 
     track_ids: list[int] = []
     album_id: int | None = None
+    #: Juste apres le titre en cours (« Lire ensuite ») plutot qu'a la fin.
+    next: bool = False
 
 
 class MoveItem(BaseModel):
@@ -294,6 +321,9 @@ class PlaylistOut(BaseModel):
     is_public: bool
     track_count: int
     updated_at: UtcDatetime
+    #: Jusqu'a quatre albums distincts, dans l'ordre de la playlist, pour la
+    #: vignette en mosaique. Seuls ceux qui ont une pochette comptent.
+    cover_album_ids: list[int] = []
 
 
 class PlaylistDetail(PlaylistOut):
@@ -375,3 +405,27 @@ class UserStats(BaseModel):
     seconds: float
     queue_additions: int
     last_listen_at: UtcDatetime | None
+
+
+class HomeOut(BaseModel):
+    """Page d'accueil : de quoi reprendre, et de quoi decouvrir."""
+
+    #: Mes dernieres ecoutes, l'album le plus recent d'abord.
+    recently_played: list[AlbumOut]
+    recently_added: list[AlbumOut]
+    #: Ce qui tourne dans la maison ces trente derniers jours.
+    most_played: list[AlbumOut]
+    #: Ce que j'ai beaucoup ecoute, puis laisse de cote.
+    forgotten: list[AlbumOut]
+    #: Albums que personne n'a encore ecoutes, tires au hasard.
+    discover: list[AlbumOut]
+
+
+class ContinuationIn(BaseModel):
+    """Demande de suite quand la file se termine."""
+
+    #: Derniers titres joues, le plus recent en dernier : ils donnent le ton.
+    seed_track_ids: list[int] = Field(min_length=1, max_length=50)
+    #: Titres a ne pas reproposer (la file deja jouee).
+    exclude_track_ids: list[int] = Field(default=[], max_length=5000)
+    limit: int = Field(default=20, ge=1, le=100)

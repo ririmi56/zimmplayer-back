@@ -223,7 +223,9 @@ def add_to_queue(
     if not track_ids:
         raise HTTPException(status_code=400, detail="Aucune piste a ajouter")
 
-    queue_service.append_tracks(db, session, track_ids, user.name)
+    queue_service.append_tracks(
+        db, session, track_ids, user.name, after_current=payload.next
+    )
     # Trace a part : `queue_items` disparait des qu'on retire le titre ou vide
     # la file, l'information serait perdue pour les statistiques.
     stats.enregistrer_ajout(db, user_row(db, user).id, track_ids, session)

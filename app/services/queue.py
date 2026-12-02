@@ -58,9 +58,18 @@ def current_item(db: DbSession, session: Session) -> QueueItem | None:
 
 
 def append_tracks(
-    db: DbSession, session: Session, track_ids: list[int], added_by: str
+    db: DbSession,
+    session: Session,
+    track_ids: list[int],
+    added_by: str,
+    after_current: bool = False,
 ) -> list[QueueItem]:
-    """Ajoute des pistes a la fin, en ignorant silencieusement les inconnues."""
+    """Ajoute des pistes a la fin, en ignorant silencieusement les inconnues.
+
+    `after_current` les glisse juste apres le titre en cours (« Lire
+    ensuite ») au lieu de la fin. Sans titre en cours, c'est la fin : il n'y a
+    rien a suivre de plus pres.
+    """
     existing = set(db.scalars(select(Track.id).where(Track.id.in_(track_ids))))
     next_position = (
         db.scalar(
@@ -86,6 +95,14 @@ def append_tracks(
         next_position += 1
 
     db.flush()
+    current = current_item(db, session) if after_current else None
+    if added and current is not None:
+        nouveaux = {item.id for item in added}
+        reste = [i for i in ordered_items(db, session.id) if i.id not in nouveaux]
+        rang = next(r for r, i in enumerate(reste) if i.id == current.id) + 1
+        for position, entry in enumerate(reste[:rang] + added + reste[rang:]):
+            entry.position = position
+        db.flush()
     # Premiere piste d'une file vide : elle devient d'office la piste courante.
     if added and session.current_item_id is None:
         session.current_item_id = added[0].id

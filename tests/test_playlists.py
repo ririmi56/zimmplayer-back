@@ -42,6 +42,20 @@ def client(monkeypatch):
                 source_title=f"Titre {i}", title=f"Titre {i}", track_no=i + 1,
                 etag=f"e{i}", size_bytes=1,
             ))
+        # Deux albums a pochette de plus, pour la mosaique (titres 4 et 5).
+        for i in (3, 4):
+            autre = Album(
+                artist_id=artist.id, source_title=f"Album {i}", title=f"Album {i}",
+                cover_file=f"{i}.jpg",
+            )
+            db.add(autre)
+            db.flush()
+            db.add(Track(
+                album_id=autre.id, artist_id=artist.id,
+                object_key=f"k{i}", object_key_hash=f"h{i}",
+                source_title=f"Titre {i}", title=f"Titre {i}", track_no=1,
+                etag=f"e{i}", size_bytes=1,
+            ))
         db.commit()
 
     import importlib
@@ -397,3 +411,24 @@ class TestPublique:
         comme(client, "Adrien").patch(f"/api/playlists/{pid}", json={"is_public": True})
         renommee = comme(client, "Adrien").patch(f"/api/playlists/{pid}", json={"name": "Autre"}).json()
         assert renommee["name"] == "Autre" and renommee["is_public"] is True
+
+
+class TestMosaique:
+    """La vignette d'une playlist reprend les pochettes de ses albums."""
+
+    def test_albums_distincts_a_pochette_dans_l_ordre(self, client):
+        playlist = creer(client, "Adrien")
+        comme(client, "Adrien").post(
+            f"/api/playlists/{playlist['id']}/tracks", json={"track_ids": [5, 1, 4, 5]}
+        )
+        liste = comme(client, "Adrien").get("/api/playlists").json()
+        assert liste[0]["cover_album_ids"] == [3, 2]
+        detail = client.get(f"/api/playlists/{playlist['id']}").json()
+        assert detail["cover_album_ids"] == [3, 2]
+
+    def test_sans_pochette_la_mosaique_est_vide(self, client):
+        playlist = creer(client, "Adrien")
+        comme(client, "Adrien").post(
+            f"/api/playlists/{playlist['id']}/tracks", json={"track_ids": [1, 2]}
+        )
+        assert comme(client, "Adrien").get("/api/playlists").json()[0]["cover_album_ids"] == []

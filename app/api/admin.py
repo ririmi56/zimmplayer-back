@@ -5,8 +5,15 @@ from sqlalchemy.orm import Session
 from app.auth import AdminUser, is_super_admin
 from app.db import get_db
 from app.models import Listen, Playlist, ScanError, ScanRun, User
-from app.schemas import AdminUpdate, ScanErrorOut, ScanRunOut, UserOut
-from app.services import scanner
+from app.schemas import (
+    AdminUpdate,
+    GenreRuleIn,
+    GenreSourceOut,
+    ScanErrorOut,
+    ScanRunOut,
+    UserOut,
+)
+from app.services import genres, scanner
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -65,6 +72,40 @@ def scan_errors(
             .limit(limit)
         )
     )
+
+
+# --- Genres ----------------------------------------------------------------
+
+
+@router.get("/genres", response_model=list[GenreSourceOut])
+def list_source_genres(user: AdminUser, db: Session = Depends(get_db)) -> list[GenreSourceOut]:
+    """Genres tels que lus dans les tags, regles comprises."""
+    return [
+        GenreSourceOut(
+            name=name,
+            album_count=albums,
+            track_count=tracks,
+            has_rule=rule is not None,
+            target=rule.target if rule is not None else name,
+        )
+        for name, albums, tracks, rule in genres.source_genres(db)
+    ]
+
+
+@router.put("/genres/rule", status_code=204)
+def set_genre_rule(body: GenreRuleIn, user: AdminUser, db: Session = Depends(get_db)) -> None:
+    """Renomme (ou fusionne dans un genre existant) ou masque un genre."""
+    genres.set_rule(db, body.source, body.target)
+    db.commit()
+
+
+@router.delete("/genres/rule", status_code=204)
+def delete_genre_rule(
+    user: AdminUser, source: str = Query(min_length=1), db: Session = Depends(get_db)
+) -> None:
+    """Rend au genre son nom d'origine."""
+    genres.delete_rule(db, source)
+    db.commit()
 
 
 # --- Utilisateurs ----------------------------------------------------------

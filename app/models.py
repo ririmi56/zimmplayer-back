@@ -114,6 +114,9 @@ class Track(Base):
     sample_rate: Mapped[int | None] = mapped_column(Integer)
     channels: Mapped[int | None] = mapped_column(Integer)
 
+    #: Genre tel que lu dans les tags. `genre` en derive par les regles de
+    #: genre (voir GenreRule) : retirer une regle le restaure sans rescanner.
+    source_genre: Mapped[str | None] = mapped_column(String(100))
     genre: Mapped[str | None] = mapped_column(String(100))
     # Les paroles pesent quelques kilo-octets : chargees en differe pour ne pas
     # les trainer dans chaque liste de pistes. Servies par un endpoint dedie.
@@ -147,6 +150,23 @@ class AppSetting(Base):
 
     key: Mapped[str] = mapped_column(String(60), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class GenreRule(Base):
+    """Renomme ou masque un genre lu dans les tags.
+
+    zimmporter recopie la categorie YouTube dans le genre (« Music »,
+    « Entertainment »...) : du bruit dans la liste des genres. Une regle
+    redirige un genre source vers un autre (fusion ou correction), ou le
+    masque quand `target` est None. Elle s'applique a l'ecriture, sur
+    `Track.genre` : tri, filtres et statistiques n'ont rien a en savoir.
+    """
+
+    __tablename__ = "genre_rules"
+
+    source: Mapped[str] = mapped_column(String(100), primary_key=True)
+    target: Mapped[str | None] = mapped_column(String(100))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -465,6 +485,9 @@ class ScanRun(Base):
     files_indexed: Mapped[int] = mapped_column(Integer, default=0)
     files_removed: Mapped[int] = mapped_column(Integer, default=0)
     files_failed: Mapped[int] = mapped_column(Integer, default=0)
+    #: Fichiers a lire, connu une fois le bucket liste. None pendant le
+    #: listage : la progression ne se mesure qu'a partir de la.
+    files_to_index: Mapped[int | None] = mapped_column(Integer)
     error: Mapped[str | None] = mapped_column(Text)
 
     errors: Mapped[list["ScanError"]] = relationship(

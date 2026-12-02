@@ -30,10 +30,13 @@ from app.models import (
     refresh_effective,
     utcnow,
 )
-from app.services import covers, s3
+from app.services import covers, genres, s3
 from app.services.tags import TrackTags, read_tags
 
 logger = logging.getLogger(__name__)
+
+#: Frequence de publication du compteur pendant le listage du bucket.
+LISTING_COMMIT_EVERY = 200
 
 AUDIO_EXTENSIONS = {
     ".mp3", ".flac", ".m4a", ".mp4", ".ogg", ".oga", ".opus", ".wav", ".aac", ".wma",
@@ -150,7 +153,8 @@ def _upsert_track(session: Session, parsed: _Parsed) -> None:
     track.bitrate = tags.bitrate
     track.sample_rate = tags.sample_rate
     track.channels = tags.channels
-    track.genre = tags.genre[:100] if tags.genre else None
+    track.source_genre = tags.genre[:100] if tags.genre else None
+    track.genre = genres.effective(session, track.source_genre)
     track.lyrics = tags.lyrics
     track.etag = obj["etag"]
     track.size_bytes = obj["size"]
@@ -222,10 +226,15 @@ def run_scan(run_id: int, force: bool = False) -> None:
             hashed = key_hash(obj["key"])
             seen.add(hashed)
             run.files_seen += 1
+            # Le listage d'un gros bucket prend du temps : on publie le
+            # compteur en route pour que la page Administration le voie bouger.
+            if run.files_seen % LISTING_COMMIT_EVERY == 0:
+                session.commit()
             previous = existing.get(hashed)
             if not force and previous == (obj["etag"], obj["size"]):
                 continue
             pending.append(obj)
+        run.files_to_index = len(pending)
         session.commit()
 
         batch_size = max(settings.scan_concurrency * 4, 1)

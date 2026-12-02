@@ -8,7 +8,7 @@ c'est lui qu'on eprouve, sur une base SQLite ephemere.
 import random
 
 import pytest
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -345,3 +345,45 @@ class TestListeDesSessions:
             db.commit()
             sortie = self._liste(db)[0]
         assert (sortie.item_count, sortie.upcoming_count) == (8, 7)
+
+
+class TestLireEnsuite:
+    """« Lire ensuite » glisse les titres juste apres celui en cours, dans
+    l'ordre ou on les donne, sans toucher a ce qui joue."""
+
+    def _nouvelles_pistes(self, db, n):
+        album = db.scalars(select(Album)).first()
+        pistes = []
+        for i in range(n):
+            piste = Track(
+                album_id=album.id, artist_id=album.artist_id,
+                object_key=f"n{i}", object_key_hash=f"hn{i}",
+                source_title=f"Neuf {i}", title=f"Neuf {i}", etag=f"en{i}", size_bytes=1,
+            )
+            db.add(piste)
+            pistes.append(piste)
+        db.flush()
+        return [p.id for p in pistes]
+
+    def test_juste_apres_le_titre_en_cours(self, longue_file):
+        base, session_id = longue_file
+        with base() as db:
+            session = db.get(Session, session_id)
+            items = queue_service.ordered_items(db, session_id)
+            session.current_item_id = items[2].id
+            ids = self._nouvelles_pistes(db, 2)
+            queue_service.append_tracks(db, session, ids, "Adrien", after_current=True)
+            assert _titres(db, session_id) == [
+                "Titre 0", "Titre 1", "Titre 2", "Neuf 0", "Neuf 1",
+                "Titre 3", "Titre 4", "Titre 5", "Titre 6", "Titre 7",
+            ]
+            assert session.current_item_id == items[2].id
+
+    def test_sans_titre_en_cours_c_est_la_fin(self, longue_file):
+        base, session_id = longue_file
+        with base() as db:
+            session = db.get(Session, session_id)
+            session.current_item_id = None
+            ids = self._nouvelles_pistes(db, 1)
+            queue_service.append_tracks(db, session, ids, "Adrien", after_current=True)
+            assert _titres(db, session_id)[-1] == "Neuf 0"

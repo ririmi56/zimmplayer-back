@@ -11,6 +11,7 @@ from app.api import (
     admin,
     auth,
     catalog,
+    discover,
     edit,
     favorites,
     likes,
@@ -125,6 +126,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(auth.directory)
 app.include_router(catalog.router)
+app.include_router(discover.router)
 app.include_router(playlists.router)
 app.include_router(likes.router)
 app.include_router(favorites.router)

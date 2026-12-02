@@ -110,7 +110,44 @@ def _titres(db: Session, playlist: Playlist) -> dict[int, object]:
     return {row[0].id: _track_out(*row) for row in rows}
 
 
-def _sortie(playlist: Playlist, moi: UserRow, detail: bool = False, db: Session | None = None):
+def _pochettes(db: Session, playlists: list[Playlist]) -> dict[int, list[int]]:
+    """Quatre albums a pochette par playlist, en une requete pour toutes.
+
+    On ne regarde que le debut de chaque playlist : une mosaique n'a que
+    quatre cases, et lire les milliers de titres d'une longue playlist pour
+    les remplir serait du gaspillage.
+    """
+    debuts = {p.id: [item.track_id for item in p.items[:40]] for p in playlists}
+    ids = {track_id for debut in debuts.values() for track_id in debut}
+    if not ids:
+        return {}
+    album_de = dict(
+        db.execute(
+            select(Track.id, Album.id)
+            .join(Album, Album.id == Track.album_id)
+            .where(Track.id.in_(ids), Album.cover_file.is_not(None))
+        ).all()
+    )
+    resultat: dict[int, list[int]] = {}
+    for playlist_id, debut in debuts.items():
+        albums: list[int] = []
+        for track_id in debut:
+            album_id = album_de.get(track_id)
+            if album_id is not None and album_id not in albums:
+                albums.append(album_id)
+                if len(albums) == 4:
+                    break
+        resultat[playlist_id] = albums
+    return resultat
+
+
+def _sortie(
+    playlist: Playlist,
+    moi: UserRow,
+    detail: bool = False,
+    db: Session | None = None,
+    pochettes: list[int] | None = None,
+):
     acces = _acces(playlist, moi)
     commun = {
         "id": playlist.id,
@@ -121,6 +158,9 @@ def _sortie(playlist: Playlist, moi: UserRow, detail: bool = False, db: Session 
         "is_public": playlist.is_public,
         "track_count": len(playlist.items),
         "updated_at": playlist.updated_at,
+        "cover_album_ids": pochettes
+        if pochettes is not None
+        else (_pochettes(db, [playlist]).get(playlist.id, []) if db is not None else []),
     }
     if not detail:
         return PlaylistOut(**commun)
@@ -175,8 +215,12 @@ def list_playlists(user: CurrentUser, db: Session = Depends(get_db)) -> list[Pla
             selectinload(Playlist.owner),
         )
         .order_by(Playlist.updated_at.desc())
-    )
-    return [_sortie(playlist, moi) for playlist in playlists]
+    ).all()
+    pochettes = _pochettes(db, list(playlists))
+    return [
+        _sortie(playlist, moi, pochettes=pochettes.get(playlist.id, []))
+        for playlist in playlists
+    ]
 
 
 @router.post("", response_model=PlaylistDetail, status_code=201)

@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisco
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session as DbSession
 
-from app.auth import CurrentUser
+from app.auth import AdminUser, CurrentUser
 from app.db import SessionLocal, get_db
 from app.services import appsettings, snapcast
 
@@ -73,8 +73,10 @@ def get_config(user: CurrentUser, db: DbSession = Depends(get_db)) -> dict:
 
 @router.put("/config")
 def update_config(
-    payload: SnapcastConfig, user: CurrentUser, db: DbSession = Depends(get_db)
+    payload: SnapcastConfig, user: AdminUser, db: DbSession = Depends(get_db)
 ) -> dict:
+    """Reserve aux administrateurs : ce reglage vaut pour toute la maison, et
+    un hote errone coupe le son de toutes les sessions."""
     appsettings.set_value(db, appsettings.SNAPCAST_HOST, payload.host)
     appsettings.set_value(db, appsettings.SNAPCAST_HTTP_PORT, str(payload.http_port))
     appsettings.set_value(db, appsettings.SNAPCAST_ENABLED, str(payload.enabled))
